@@ -8,6 +8,7 @@ import 'package:kazumi/modules/comments/comment_item.dart';
 class InfoCommentsView extends StatelessWidget {
   const InfoCommentsView({
     super.key,
+    this.useOverlap = true,
     required this.interest,
     required this.comments,
     required this.isLoading,
@@ -21,6 +22,7 @@ class InfoCommentsView extends StatelessWidget {
   static const _writeReviewLabel = '下面我简单喵两句';
   static const _maxWidth = 950.0;
 
+  final bool useOverlap;
   final BangumiInterest? interest;
   final List<CommentItem> comments;
   final bool isLoading;
@@ -74,7 +76,7 @@ class InfoCommentsView extends StatelessWidget {
             key: const PageStorageKey<String>('吐槽'),
             scrollBehavior: const ScrollBehavior().copyWith(scrollbars: false),
             slivers: [
-              SliverOverlapInjector(
+              if (useOverlap) SliverOverlapInjector(
                 handle:
                     NestedScrollView.sliverOverlapAbsorberHandleFor(context),
               ),

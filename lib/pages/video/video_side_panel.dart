@@ -32,12 +32,12 @@ class VideoSidePanelState extends State<VideoSidePanel>
   late final Animation<double> _opacity =
       _animation.drive(CurveTween(curve: Curves.easeIn));
 
-  bool get _isOpening =>
+  bool get isOpen =>
       _animation.status == AnimationStatus.forward ||
       _animation.status == AnimationStatus.completed;
 
   void toggle() {
-    if (_isOpening) {
+    if (isOpen) {
       close();
     } else {
       if (widget.disableAnimations) {
@@ -83,6 +83,7 @@ class VideoSidePanelState extends State<VideoSidePanel>
                 FadeTransition(
                   opacity: _opacity,
                   child: GestureDetector(
+                    excludeFromSemantics: true,
                     onTap: close,
                     child: SizedBox.expand(
                       child: DecoratedBox(
@@ -100,7 +101,9 @@ class VideoSidePanelState extends State<VideoSidePanel>
                     ),
                   ),
                 ),
-                SidePanelTransition(animation: _animation, child: child!),
+                BlockSemantics(
+                  child: SidePanelTransition(animation: _animation, child: child!),
+                ),
               ],
             );
           },

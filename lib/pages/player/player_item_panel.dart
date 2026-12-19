@@ -437,10 +437,11 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
       );
 
   Widget _buildPanel(bool compact) {
+    final tv = Platform.isAndroid && widget.fillsWindow;
     return Stack(
       alignment: Alignment.center,
       children: [
-        Positioned(
+        if (!tv) Positioned(
           top: 0,
           left: 0,
           right: 0,
@@ -508,7 +509,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
             );
           }),
         ),
-        if (!isDesktop())
+        if (!isDesktop() && !tv)
           Positioned(
             right: 0,
             top: 0,
@@ -530,7 +531,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
               );
             }),
           ),
-        Positioned(
+        if (!tv) Positioned(
           top: 0,
           left: 0,
           right: 0,

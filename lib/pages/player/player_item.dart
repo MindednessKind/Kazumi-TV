@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:kazumi/tv_playback.dart';
+import 'package:kazumi/tv_pause_bar.dart';
+import 'package:kazumi/pages/player/controller/player_aspect_ratio.dart';
+import 'package:kazumi/tv_controls.dart';
 import 'package:kazumi/tv_navigation.dart';
 import 'package:kazumi/pages/player/player_item_panel.dart';
 import 'package:kazumi/pages/player/player_keyboard_shortcuts.dart';
@@ -49,7 +52,10 @@ class PlayerItem extends StatefulWidget {
     required this.playerController,
     required this.videoPageController,
     required this.fillsWindow,
+    required this.pauseMenu,
     this.onToggleSidePanel,
+    this.isSidePanelOpen,
+    this.onTvInteraction,
     required this.changeEpisode,
     required this.onBackPressed,
     required this.keyboardFocus,
@@ -60,7 +66,10 @@ class PlayerItem extends StatefulWidget {
   final PlayerController playerController;
   final VideoPageController videoPageController;
   final bool fillsWindow;
+  final TvPauseMenu pauseMenu;
   final VoidCallback? onToggleSidePanel;
+  final bool Function()? isSidePanelOpen;
+  final VoidCallback? onTvInteraction;
   final Future<void> Function(int episode, {int currentRoad, int offset})
       changeEpisode;
   final VoidCallback onBackPressed;
@@ -1210,11 +1219,45 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   bool _tvDialog = false;
-  bool get _canControl => mounted && videoPageController.isFullscreen &&
+  mobx.ReactionDisposer? _tvPauseListener;
+
+  bool get _tvPaused {
+    final playback = playerController.playback;
+    return Platform.isAndroid && widget.fillsWindow &&
+        !videoPageController.isPip && !videoPageController.loading &&
+        videoPageController.errorMessage == null &&
+        !playback.loading && !playback.playing && !playback.completed &&
+        !playback.playerPlaying;
+  }
+
+  Widget _buildTvPauseBar() => Observer(builder: (_) {
+    final playback = playerController.playback;
+    final episode = videoPageController.playbackEpisode;
+    final name = videoPageController.resolveEpisode(episode)?.displayTitle ?? '第 ${episode.episode} 集';
+    return TvPauseBar(
+      menu: widget.pauseMenu,
+      title: '${videoPageController.title}  ·  $name',
+      position: playback.currentPosition,
+      duration: playback.duration,
+      speed: playback.playerSpeed,
+      danmaku: playerController.danmaku.danmakuOn,
+      choose: (action) {
+        if (!_tvDialog && _canControl) _remote.dispatch(action);
+      },
+    );
+  });
+
+
+  bool get _canControl => mounted && widget.fillsWindow &&
+      !(widget.isSidePanelOpen?.call() ?? false) && _openPlayerMenuCount == 0 &&
       !videoPageController.isPip && ModalRoute.of(context)?.isCurrent == true;
   late final _remote = TvPlaybackKeys(
     active: () => !_tvDialog && _canControl,
-    dispatch: (action) => unawaited(_remotePlayback(action)),
+    pauseMenu: () => _tvPaused ? widget.pauseMenu : null,
+    dispatch: (action) {
+      widget.onTvInteraction?.call();
+      unawaited(_remotePlayback(action));
+    },
   );
 
   Future<void> _remotePlayback(TvPlayerAction action) async {
@@ -1223,15 +1266,44 @@ class _PlayerItemState extends State<PlayerItem>
         return handleShortcutRewind();
       case TvPlayerAction.forward:
         return handleShortcutForwardUp();
+      case TvPlayerAction.play:
+        if (!playerController.playback.playing) await playerController.playOrPause();
+        return;
+      case TvPlayerAction.pause:
+        if (playerController.playback.playing) await playerController.playOrPause();
+        return;
       case TvPlayerAction.toggle:
         return playerController.playOrPause();
+      case TvPlayerAction.danmaku:
+        handleDanmaku();
+        return;
+      case TvPlayerAction.episodes:
+        widget.onToggleSidePanel?.call();
+        return;
       case TvPlayerAction.previous:
       case TvPlayerAction.next:
       case TvPlayerAction.settings:
+      case TvPlayerAction.resolution:
+      case TvPlayerAction.speed:
+      case TvPlayerAction.aspect:
         _tvDialog = true;
         try {
           if (action == TvPlayerAction.settings) {
             await _tvSettings();
+          } else if (action == TvPlayerAction.resolution) {
+            await showSuperResolutionDialog();
+          } else if (action == TvPlayerAction.speed) {
+            final rate = await showTvPlaybackChoices<double>(context,
+              title: '播放倍速', values: defaultPlaySpeedList,
+              selected: playerController.playback.playerSpeed,
+              label: (value) => '$value×');
+            if (mounted && rate != null) await setPlaybackSpeed(rate);
+          } else if (action == TvPlayerAction.aspect) {
+            final ratio = await showTvPlaybackChoices<PlayerAspectRatio>(context,
+              title: '画面比例', values: PlayerAspectRatio.values,
+              selected: playerController.panel.aspectRatioMode,
+              label: (value) => value.label);
+            if (mounted && ratio != null) playerController.panel.aspectRatioMode = ratio;
           } else {
             await _confirmEpisode(action == TvPlayerAction.next);
           }
@@ -1261,28 +1333,44 @@ class _PlayerItemState extends State<PlayerItem>
 
   Future<void> _tvSettings() async {
     final playback = playerController.playback;
+    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+    const skips = [5, 10, 15, 30, 60];
     final choice = await showDialog<String>(context: context, builder: (dialog) => AlertDialog(
       title: const Text('播放设置'),
-      content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(
-        mainAxisSize: MainAxisSize.min, children: [
+      content: SizedBox(width: 660, child: SingleChildScrollView(child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           const Text('播放倍速'),
-          Wrap(children: [for (final rate in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
-            TextButton(onPressed: () => Navigator.pop(dialog, 'speed:$rate'),
-              child: Text('${playback.playerSpeed == rate ? '✓ ' : ''}$rate×'))]),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          TvRow(group: 'speed', labels: [for (final rate in rates) '$rate×'],
+            active: rates.indexOf(playback.playerSpeed),
+            choose: (i) => Navigator.pop(dialog, 'speed:${rates[i]}')),
+          const SizedBox(height: 16),
           const Text('快进 / 快退间隔'),
-          Wrap(children: [for (final seconds in [5, 10, 15, 30, 60])
-            TextButton(onPressed: () => Navigator.pop(dialog, 'skip:$seconds'),
-              child: Text('${playback.arrowKeySkipTime == seconds ? '✓ ' : ''}$seconds 秒'))]),
-          ListTile(title: Text(playerController.danmaku.danmakuOn ? '关闭弹幕' : '开启弹幕'),
-            onTap: () => Navigator.pop(dialog, 'danmaku')),
-          ListTile(title: const Text('更多播放设置'), trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.pop(dialog, 'more')),
+          const SizedBox(height: 8),
+          TvRow(group: 'skip', labels: [for (final seconds in skips) '$seconds 秒'],
+            active: skips.indexOf(playback.arrowKeySkipTime),
+            choose: (i) => Navigator.pop(dialog, 'skip:${skips[i]}')),
+          const SizedBox(height: 20),
+          TvRow(group: 'playback', active: -1,
+            labels: [
+              if (widget.onToggleSidePanel != null) '选集',
+              playerController.danmaku.danmakuOn ? '关闭弹幕' : '开启弹幕',
+              '更多播放设置',
+            ],
+            icons: [
+              if (widget.onToggleSidePanel != null) Icons.video_library_rounded,
+              Icons.subtitles_rounded, Icons.settings_rounded,
+            ],
+            choose: (i) => Navigator.pop(dialog, [
+              if (widget.onToggleSidePanel != null) 'episodes', 'danmaku', 'more',
+            ][i])),
         ],
       ))),
     ));
     if (!mounted || choice == null) return;
-    if (choice.startsWith('speed:')) {
+    if (choice == 'episodes') {
+      widget.onToggleSidePanel?.call();
+    } else if (choice.startsWith('speed:')) {
       await setPlaybackSpeed(double.parse(choice.substring(6)));
     } else if (choice.startsWith('skip:')) {
       playerController.setArrowKeyForwardTime(int.parse(choice.substring(5)));
@@ -1296,8 +1384,18 @@ class _PlayerItemState extends State<PlayerItem>
   @override
   void initState() {
     super.initState();
-    if (Platform.isAndroid) TvNavigation.playback = _remote.handle;
     playerController = widget.playerController;
+    if (Platform.isAndroid) {
+      TvNavigation.playback = _remote.handle;
+      _tvPauseListener = mobx.reaction<bool>((_) => _tvPaused, (paused) {
+        widget.pauseMenu.leave();
+        if (paused) {
+          widget.onTvInteraction?.call();
+          hideVideoController();
+        }
+      });
+      widget.pauseMenu.addListener(_onPauseFocusChanged);
+    }
     _initKeyboardActions();
     _initPlayerMenu();
     _fullscreenListener = mobx.reaction<bool>(
@@ -1392,8 +1490,14 @@ class _PlayerItemState extends State<PlayerItem>
     showVideoController();
   }
 
+  void _onPauseFocusChanged() {
+    if (widget.pauseMenu.value != null) widget.onTvInteraction?.call();
+  }
+
   @override
   void dispose() {
+    _tvPauseListener?.call();
+    widget.pauseMenu.removeListener(_onPauseFocusChanged);
     _remote.cancel();
     if (TvNavigation.playback == _remote.handle) TvNavigation.playback = null;
     // The route-scoped PlayerController owns playback disposal.
@@ -1460,7 +1564,9 @@ class _PlayerItemState extends State<PlayerItem>
                       focusScopeNode: widget.keyboardFocus,
                       actions: keyboardActions,
                       longPressActions: keyboardLongPressActions,
-                      isBlocked: () => _openPlayerMenuCount > 0,
+                      isBlocked: () => _openPlayerMenuCount > 0 ||
+                          (widget.isSidePanelOpen?.call() ?? false),
+                      ignoreRemoteKeys: Platform.isAndroid && widget.fillsWindow,
                     ),
                     Center(
                       key: _videoSurfaceKey,
@@ -1560,8 +1666,8 @@ class _PlayerItemState extends State<PlayerItem>
                         animation: _screenshotFeedbackAnimation,
                       ),
                     ),
-                    (Platform.isAndroid &&
-                            (videoPageController.isPip || _pipEnterRequested))
+                    (_tvPaused || (Platform.isAndroid &&
+                            (videoPageController.isPip || _pipEnterRequested)))
                         ? const SizedBox.shrink()
                         : PlayerItemPanel(
                             fillsWindow: widget.fillsWindow,
@@ -1686,6 +1792,8 @@ class _PlayerItemState extends State<PlayerItem>
                               },
                             ),
                     ),
+                    if (_tvPaused && !_pipEnterRequested)
+                      Positioned(left: 0, right: 0, bottom: 0, child: _buildTvPauseBar()),
                   ]),
                 ),
               ),

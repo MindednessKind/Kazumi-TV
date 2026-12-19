@@ -54,35 +54,55 @@ class _TvSourceGridState extends State<TvSourceGrid> {
           onTap: () => widget.choose(index),
           child: Material(
             color: source.ready
-                ? colors.secondaryContainer
-                : colors.surfaceContainerHighest,
+                ? colors.primaryContainer
+                : colors.surfaceContainer,
             borderRadius: BorderRadius.circular(14),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: () => widget.choose(index),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
                   children: [
-                    Text(
-                      source.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Icon(
+                      source.ready
+                          ? Icons.play_circle_fill_rounded
+                          : Icons.live_tv_rounded,
+                      size: 26,
+                      color: source.ready
+                          ? colors.onPrimaryContainer
+                          : colors.onSurfaceVariant,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      source.status,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: source.ready
-                            ? colors.primary
-                            : colors.onSurfaceVariant,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            source.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: source.ready
+                                  ? colors.onPrimaryContainer
+                                  : colors.onSurface,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            source.status,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: source.ready
+                                  ? colors.onPrimaryContainer
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

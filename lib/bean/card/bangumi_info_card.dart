@@ -117,8 +117,133 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
     );
   }
 
+  Widget _tvHeader(BuildContext context, VoidCallback watch) {
+    final item = widget.bangumiItem;
+    final theme = Theme.of(context);
+    final showStats = widget.showRating && !widget.isLoading;
+    return SizedBox(
+      width: 1160,
+      height: 280,
+      child: LayoutBuilder(
+        builder: (_, box) {
+          final wide = box.maxWidth >= 940;
+          return Row(
+            children: [
+              if (box.maxWidth >= 570) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Hero(
+                    tag: item.id,
+                    flightShuttleBuilder:
+                        NetworkImgLayer.heroFlightShuttleBuilder,
+                    child: NetworkImgLayer(
+                      src: item.images['large'],
+                      width: 180,
+                      height: 276,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 28),
+              ],
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.nameCn.isEmpty ? item.name : item.nameCn,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        [
+                          if (item.airDate.isNotEmpty) '${item.airDate} 开播',
+                          if (showStats && item.votes > 0)
+                            '★ ${item.ratingScore}  (${item.votes} 人评分)',
+                          if (showStats && item.rank > 0) '排名 #${item.rank}',
+                        ].join('   '),
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      height: 54,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: Semantics(
+                              identifier: 'watch-primary',
+                              container: true,
+                              button: true,
+                              label: '开始观看',
+                              excludeSemantics: true,
+                              onTap: watch,
+                              child: FilledButton.icon(
+                                onPressed: watch,
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 54),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 28,
+                                ),
+                                label: const FittedBox(
+                                  child: Text(
+                                    '开始观看',
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            flex: 2,
+                            child: SizedBox.expand(
+                              child: CollectButton.extend(bangumiItem: item),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (wide && showStats && item.votesCount.length >= 10)
+                SizedBox(
+                  width: 340,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [SizedBox(height: 32), voteBarChart],
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final watch = widget.onWatch;
+    if (watch != null) return _tvHeader(context, watch);
     return Container(
       height: 300,
       constraints: BoxConstraints(maxWidth: 950),
@@ -276,55 +401,7 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                     ),
                   ),
                 ),
-                if (widget.onWatch != null)
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(
-                          child: LayoutBuilder(
-                            builder: (context, box) {
-                              if (!widget.showRating ||
-                                  widget.isLoading ||
-                                  box.maxHeight < 100) {
-                                return const SizedBox.shrink();
-                              }
-                              return Align(
-                                alignment: Alignment.topLeft,
-                                child: SizedBox(
-                                  width: (box.maxHeight - 60) * 2,
-                                  child: Column(children: [voteBarChart]),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        SizedBox(
-                          width: 210,
-                          height: 48,
-                          child: Semantics(
-                            identifier: 'watch-primary',
-                            container: true,
-                            button: true,
-                            label: '开始观看',
-                            excludeSemantics: true,
-                            onTap: widget.onWatch,
-                            child: FilledButton.icon(
-                              onPressed: widget.onWatch,
-                              icon: const Icon(Icons.play_arrow_rounded),
-                              label: const FittedBox(
-                                child: Text(
-                                  '开始观看',
-                                  style: TextStyle(fontSize: 18),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else if (widget.showRating &&
+                if (widget.showRating &&
                     MediaQuery.sizeOf(context).width >=
                         LayoutBreakpoint.compact['width']! &&
                     !widget.isLoading)

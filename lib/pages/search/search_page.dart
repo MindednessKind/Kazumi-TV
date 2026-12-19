@@ -173,7 +173,16 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  Widget _header() => Padding(
+  Widget _header() {
+    if (Theme.of(context).platform == TargetPlatform.android && MediaQuery.sizeOf(context).width >= 720) {
+      return Padding(key: _searchHeaderKey, padding: const EdgeInsets.only(bottom: 16),
+        child: Row(children: [
+          Expanded(flex: 5, child: TvSearchTools(submit: _submit)),
+          const SizedBox(width: 12),
+          Expanded(flex: 6, child: _searchField()),
+        ]));
+    }
+    return Padding(
         key: _searchHeaderKey,
         padding: EdgeInsets.only(top: _hasSearched ? 8 : 24, bottom: 16),
         child: Column(children: [
@@ -184,6 +193,8 @@ class _SearchPageState extends State<SearchPage> {
           _searchField(),
         ]),
       );
+
+  }
 
   Widget _discovery() {
     final theme = Theme.of(context);
@@ -385,7 +396,7 @@ class _SearchPageState extends State<SearchPage> {
           top: false,
           child: LayoutBuilder(builder: (context, constraints) {
             final horizontal = constraints.maxWidth >= 700 ? 32.0 : 20.0;
-            final width = math.min(_hasSearched ? 1120.0 : 760.0,
+            final width = math.min(_hasSearched || Theme.of(context).platform == TargetPlatform.android ? 1120.0 : 760.0,
                 constraints.maxWidth - horizontal * 2);
             final inset = (constraints.maxWidth - width) / 2;
             final pinSearch = _hasSearched &&

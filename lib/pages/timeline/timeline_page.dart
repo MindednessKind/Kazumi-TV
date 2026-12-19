@@ -147,6 +147,7 @@ class _TimelinePageState extends State<TimelinePage> {
     final theme = Theme.of(context);
     final scaler = MediaQuery.textScalerOf(context);
     return LayoutBuilder(builder: (context, constraints) {
+      final tv = theme.platform == TargetPlatform.android;
       final narrowPortrait = constraints.maxWidth < 600 &&
           constraints.maxHeight > constraints.maxWidth;
       final sidePadding = constraints.maxWidth < 600 ? 16.0 : 24.0;
@@ -163,21 +164,43 @@ class _TimelinePageState extends State<TimelinePage> {
         final calendar = _controller.filterCalendar(watchingIds);
         final today = DateTime.now();
         final currentSeason = isSameSeason(_controller.selectedDate, today);
-        final seasonHeader = narrowPortrait
+        final seasonHeader = tv || narrowPortrait
             ? null
             : _buildSeasonHeader(context,
                 loading: loading, compact: constraints.maxHeight < 500);
-        final weekHeight = _TimelineWeekSelector.heightFor(scaler) + 16;
+        final weekHeight = tv ? 64.0 : _TimelineWeekSelector.heightFor(scaler) + 16;
+        final seasonLabel = _seasonLabel(_controller.selectedDate);
+        final filterCount = _controller.activeFilterCount;
         final weekSelector = Padding(
           padding: EdgeInsets.fromLTRB(inset, 0, inset, 16),
-          child: _TimelineWeekSelector(
+          child: tv ? Builder(builder: (context) {
+            final controller = DefaultTabController.of(context);
+            return ListenableBuilder(listenable: controller, builder: (_, child) => TvRow(
+              group: 'days', active: controller.index, height: 48,
+              labels: [
+                for (int day = 0; day < 7; day++)
+                  '${currentSeason && day == today.weekday - 1 ? '今天' : '周${'一二三四五六日'[day]}'}  ${loading || failed ? '·' : calendar[day].length}',
+                seasonLabel,
+                filterCount == 0 ? '排序筛选' : '筛选 $filterCount',
+              ],
+              choose: (index) {
+                if (index < 7) {
+                  controller.index = index;
+                } else if (index == 7) {
+                  if (!loading) _showSeasonBottomSheet(context);
+                } else {
+                  _showOptions();
+                }
+              },
+            ));
+          }) : _TimelineWeekSelector(
             counts: calendar.map((day) => day.length).toList(),
             todayIndex: currentSeason ? today.weekday - 1 : null,
             isLoading: loading || failed,
           ),
         );
         return Scaffold(
-          appBar: SysAppBar(
+          appBar: tv ? null : SysAppBar(
             needTopOffset: false,
             toolbarHeight: 72,
             title: narrowPortrait

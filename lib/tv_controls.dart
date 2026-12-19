@@ -23,6 +23,14 @@ class TvRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final top = group == 'top';
+    final filter =
+        group.startsWith('tags') || group == 'days' || group == 'library';
+    Color foreground(int i) => focused == i || (group == 'info' && active == i)
+        ? colors.onPrimary
+        : active == i
+        ? colors.primary
+        : colors.onSurface;
     return SizedBox(
       height: height,
       child: Row(
@@ -30,7 +38,9 @@ class TvRow extends StatelessWidget {
           for (int index = 0; index < labels.length; index++)
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: EdgeInsets.symmetric(
+                  horizontal: group == 'info' ? 7 : 4,
+                ),
                 child: Semantics(
                   container: true,
                   identifier: 'tv-$group-$index',
@@ -40,12 +50,15 @@ class TvRow extends StatelessWidget {
                   excludeSemantics: true,
                   onTap: () => choose(index),
                   child: Material(
-                    color: focused == index
+                    color:
+                        focused == index || (group == 'info' && active == index)
                         ? colors.primary
                         : active == index
-                        ? colors.primaryContainer
-                        : colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(14),
+                        ? colors.primary.withValues(alpha: .16)
+                        : top || filter
+                        ? Colors.transparent
+                        : colors.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(top ? 24 : 10),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: () => choose(index),
@@ -61,21 +74,19 @@ class TvRow extends StatelessWidget {
                                   Icon(
                                     icons![index],
                                     size: 20,
-                                    color: focused == index
-                                        ? colors.onPrimary
-                                        : colors.primary,
+                                    color: foreground(index),
                                   ),
                                   const SizedBox(width: 7),
                                 ],
                                 Text(
                                   labels[index],
                                   style: TextStyle(
-                                    fontSize: icons == null ? 16 : 18,
-                                    color: focused == index
-                                        ? colors.onPrimary
-                                        : active == index
-                                        ? colors.onPrimaryContainer
-                                        : colors.onSurface,
+                                    fontSize: top
+                                        ? 19
+                                        : filter
+                                        ? 17
+                                        : 18,
+                                    color: foreground(index),
                                     fontWeight: active == index
                                         ? FontWeight.w800
                                         : FontWeight.w500,
@@ -97,12 +108,37 @@ class TvRow extends StatelessWidget {
   }
 }
 
+class TvInfoTabs extends StatelessWidget {
+  const TvInfoTabs({super.key, required this.controller, required this.labels});
+
+  final TabController controller;
+  final List<String> labels;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
+    child: ListenableBuilder(
+      listenable: controller,
+      builder: (_, child) => TvRow(
+        group: 'info',
+        active: controller.index,
+        height: 52,
+        labels: labels,
+        icons: const [
+          Icons.movie_outlined,
+          Icons.forum_outlined,
+          Icons.people_outline_rounded,
+          Icons.account_tree_outlined,
+          Icons.badge_outlined,
+        ],
+        choose: (index) => controller.index = index,
+      ),
+    ),
+  );
+}
+
 class TvHeader extends StatefulWidget {
-  const TvHeader({
-    super.key,
-    required this.active,
-    required this.choose,
-  });
+  const TvHeader({super.key, required this.active, required this.choose});
   final int active;
   final ValueChanged<int> choose;
 
@@ -150,19 +186,23 @@ class _TvHeaderState extends State<TvHeader> implements HeaderTarget {
     padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
     child: Row(
       children: [
-        if (MediaQuery.sizeOf(context).width >= 850)
-          Padding(
-            padding: const EdgeInsets.only(right: 28, left: 6),
-            child: Text(
-              'Kazumi',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.primary,
-                fontSize: 25,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -.8,
-              ),
+        if (MediaQuery.sizeOf(context).width >= 760) ...[
+          Icon(
+            Icons.live_tv_rounded,
+            size: 30,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(width: 9),
+          const Text(
+            'Kazumi',
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -1,
             ),
           ),
+          const SizedBox(width: 28),
+        ],
         Expanded(
           child: TvRow(
             group: 'top',
@@ -180,6 +220,17 @@ class _TvHeaderState extends State<TvHeader> implements HeaderTarget {
             choose: choose,
           ),
         ),
+        if (MediaQuery.sizeOf(context).width >= 1040)
+          Padding(
+            padding: const EdgeInsets.only(left: 28, right: 6),
+            child: Text(
+              focused == null ? '返回键回顶部' : '↓  进入栏目',
+              style: TextStyle(
+                fontSize: 16,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
       ],
     ),
   );

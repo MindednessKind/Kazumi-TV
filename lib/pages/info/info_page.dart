@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui';
+import 'package:kazumi/tv_controls.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
@@ -340,6 +341,18 @@ class _InfoPageState extends State<InfoPage>
 
   @override
   Widget build(BuildContext context) {
+    if (Platform.isAndroid) {
+      return Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              TvInfoTabs(controller: infoTabController, labels: _infoTabs),
+              Expanded(child: _tabContent(tv: true)),
+            ],
+          ),
+        ),
+      );
+    }
     final showWindowButton = DesktopWindowConfig.showWindowButton;
     final topOffset = Platform.isMacOS && showWindowButton ? 22.0 : 0.0;
     return Scaffold(
@@ -433,11 +446,6 @@ class _InfoPageState extends State<InfoPage>
                                     0,
                                   ),
                                   child: BangumiInfoCardV(
-                                    onWatch:
-                                        Theme.of(context).platform ==
-                                            TargetPlatform.android
-                                        ? _startWatching
-                                        : null,
                                     bangumiItem: infoController.bangumiItem,
                                     isLoading: showBangumiInfoSkeleton,
                                     showRating: showRating,
@@ -463,46 +471,71 @@ class _InfoPageState extends State<InfoPage>
             ),
           ];
         },
-        body: Observer(
-          builder: (context) {
-            final showBangumiInfoSkeleton = _isShowingBangumiInfoSkeleton;
-            return InfoTabView(
-              tabController: infoTabController,
-              bangumiItem: infoController.bangumiItem,
-              commentsQueryTimeout: commentsQueryTimeout,
-              commentsHasLoaded: commentsHasLoaded,
-              charactersQueryTimeout: charactersQueryTimeout,
-              charactersIsEmpty: charactersIsEmpty,
-              staffQueryTimeout: staffQueryTimeout,
-              staffIsEmpty: staffIsEmpty,
-              loadMoreComments: loadMoreComments,
-              loadCharacters: loadCharacters,
-              loadStaff: loadStaff,
-              commentsList: infoController.commentsList.toList(growable: false),
-              commentsIsLoading: commentsIsLoading,
-              onWriteReview: _openReviewEditor,
-              characterList: infoController.characterList,
-              staffList: infoController.staffList,
-              relationList: infoController.relationList,
-              relationsIsLoading: infoController.relationsIsLoading,
-              relationsQueryTimeout: infoController.relationsQueryTimeout,
-              relationsHasLoaded: infoController.relationsHasLoaded,
-              loadRelations: loadRelations,
-              isLoading: showBangumiInfoSkeleton,
-            );
-          },
-        ),
+        body: _tabContent(tv: false),
       ),
-      floatingActionButton: Theme.of(context).platform == TargetPlatform.android
-          ? null
-          : FloatingActionButton.extended(
-              tooltip: '开始观看',
-              onPressed: _startWatching,
-              label: const Text('开始观看'),
-              icon: const Icon(Icons.play_arrow_rounded),
-            ),
+      floatingActionButton: FloatingActionButton.extended(
+        tooltip: '开始观看',
+        onPressed: _startWatching,
+        label: const Text('开始观看'),
+        icon: const Icon(Icons.play_arrow_rounded),
+      ),
     );
   }
+
+  Widget _tabContent({required bool tv}) => Observer(
+    builder: (context) {
+      final showBangumiInfoSkeleton = _isShowingBangumiInfoSkeleton;
+      return InfoTabView(
+        overviewHeader: tv
+            ? _tvOverview(infoController.bangumiItem, showBangumiInfoSkeleton)
+            : null,
+        tabController: infoTabController,
+        bangumiItem: infoController.bangumiItem,
+        commentsQueryTimeout: commentsQueryTimeout,
+        commentsHasLoaded: commentsHasLoaded,
+        charactersQueryTimeout: charactersQueryTimeout,
+        charactersIsEmpty: charactersIsEmpty,
+        staffQueryTimeout: staffQueryTimeout,
+        staffIsEmpty: staffIsEmpty,
+        loadMoreComments: loadMoreComments,
+        loadCharacters: loadCharacters,
+        loadStaff: loadStaff,
+        commentsList: infoController.commentsList.toList(growable: false),
+        commentsIsLoading: commentsIsLoading,
+        onWriteReview: _openReviewEditor,
+        characterList: infoController.characterList,
+        staffList: infoController.staffList,
+        relationList: infoController.relationList,
+        relationsIsLoading: infoController.relationsIsLoading,
+        relationsQueryTimeout: infoController.relationsQueryTimeout,
+        relationsHasLoaded: infoController.relationsHasLoaded,
+        loadRelations: loadRelations,
+        isLoading: showBangumiInfoSkeleton,
+      );
+    },
+  );
+
+  Widget _tvOverview(BangumiItem item, bool loading) => Stack(
+    children: [
+      if (!loading)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: _InfoHeaderBackground(imageUrl: item.images['large'] ?? ''),
+          ),
+        ),
+      Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+          child: BangumiInfoCardV(
+            onWatch: _startWatching,
+            bangumiItem: item,
+            isLoading: loading,
+            showRating: showRating,
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 class _InfoHeaderBackground extends StatelessWidget {

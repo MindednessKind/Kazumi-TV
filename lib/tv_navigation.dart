@@ -48,6 +48,10 @@ class _TvNavigationState extends State<TvNavigation> {
   Timer? refresh;
   bool queued = false;
   bool playing = false;
+  // Keep the opening control across routes and modal sheets.
+  final _anchors = <({int id, String identifier})>[];
+  LogicalKeyboardKey? _repeatKey;
+  Duration? _lastMove;
   int? pendingCard;
   int? pendingSourceIndex;
 
@@ -167,6 +171,7 @@ class _TvNavigationState extends State<TvNavigation> {
               item.node.label.contains('同意并继续') ||
               const {
                 'watch-primary',
+                'result-0',
                 'source-0',
                 'tv-code0-0',
               }.contains(item.node.identifier),
@@ -193,7 +198,31 @@ class _TvNavigationState extends State<TvNavigation> {
         return;
       }
     }
-    select(current ?? primary ?? controls.firstOrNull);
+    if (current == null) {
+      for (int i = _anchors.length - 1; i >= 0; i--) {
+        final anchor = _anchors[i];
+        final restored = controls
+            .where(
+              (item) =>
+                  item.node.id == anchor.id ||
+                  (anchor.identifier.isNotEmpty &&
+                      item.node.identifier == anchor.identifier),
+            )
+            .firstOrNull;
+        if (restored != null) {
+          _anchors.removeRange(i, _anchors.length);
+          select(restored);
+          return;
+        }
+      }
+    }
+    final speed = active(
+      controls.where(
+        (item) =>
+            groupOf(item) == 'speed' || groupOf(item).startsWith('choice'),
+      ),
+    );
+    select(current ?? primary ?? speed ?? controls.firstOrNull);
   }
 
   String groupOf(_Target target) {
@@ -216,6 +245,7 @@ class _TvNavigationState extends State<TvNavigation> {
         .where((position) => position.extentBefore > 0.5)
         .toList();
     if (reset) {
+      _anchors.clear();
       pendingCard = null;
       for (final position in scrolled) {
         position.jumpTo(position.minScrollExtent);
@@ -237,25 +267,56 @@ class _TvNavigationState extends State<TvNavigation> {
     return true;
   }
 
-  bool movePoster(_Target current, Offset direction) {
+  void _reveal(ScrollPosition position, double offset) {
+    if ((position.pixels - offset).abs() <= .5) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      position.jumpTo(offset);
+    } else {
+      position.animateTo(
+        offset,
+        duration: const Duration(milliseconds: 115),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  bool movePoster(_Target current, Offset direction, {bool page = false}) {
     final sourceGrid = TvNavigation.sourceGrid;
     if (sourceGrid != null &&
-        current.node.identifier.startsWith(sourceGrid.prefix) &&
-        direction.dy != 0) {
+        current.node.identifier.startsWith(sourceGrid.prefix)) {
       final index = int.tryParse(
         current.node.identifier.substring(sourceGrid.prefix.length),
       );
-      if (index == null || !sourceGrid.controller.hasClients) return true;
-      final target = index + sourceGrid.columns * direction.dy.toInt();
-      if (target < 0 || target >= sourceGrid.count) return true;
+      if (index == null ||
+          !sourceGrid.controller.hasClients ||
+          sourceGrid.count == 0)
+        return true;
       final position = sourceGrid.controller.position;
-      pendingSourceIndex = target;
-      final offset = ((target ~/ sourceGrid.columns) * sourceGrid.stride).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
+      final columns = sourceGrid.columns;
+      final rows = page
+          ? math.max(
+              1,
+              (position.viewportDimension / sourceGrid.stride).floor(),
+            )
+          : 1;
+      final column = index % columns + direction.dx.toInt();
+      if (column < 0 || column >= columns) return true;
+      final row = (index ~/ columns + rows * direction.dy.toInt()).clamp(
+        0,
+        (sourceGrid.count - 1) ~/ columns,
       );
-      if ((position.pixels - offset).abs() > .5)
-        sourceGrid.controller.jumpTo(offset);
+      final target = math.min(row * columns + column, sourceGrid.count - 1);
+      if (target == index) return true;
+      // Scroll only when the next row would be clipped.
+      final top = row * sourceGrid.stride;
+      final offset = position.pixels
+          .clamp(
+            math.min(top, top + sourceGrid.stride - position.viewportDimension),
+            top,
+          )
+          .clamp(position.minScrollExtent, position.maxScrollExtent);
+      pendingSourceIndex = target;
+      _reveal(position, offset.toDouble());
       schedule();
       WidgetsBinding.instance.scheduleFrame();
       return true;
@@ -282,8 +343,20 @@ class _TvNavigationState extends State<TvNavigation> {
       if (direction.dx != 0 &&
           (column + direction.dx < 0 || column + direction.dx >= grid.columns))
         return true;
+      final rows = page
+          ? math.max(1, (position.viewportDimension / grid.stride).floor())
+          : 1;
       target =
-          index + direction.dx.toInt() + grid.columns * direction.dy.toInt();
+          index +
+          direction.dx.toInt() +
+          grid.columns * direction.dy.toInt() * rows;
+      if (page) {
+        final row = (target ~/ grid.columns).clamp(
+          0,
+          (grid.count - 1) ~/ grid.columns,
+        );
+        target = row * grid.columns + column;
+      }
       if (target < 0) {
         if (position.extentBefore > .5) {
           position.jumpTo(position.minScrollExtent);
@@ -311,7 +384,7 @@ class _TvNavigationState extends State<TvNavigation> {
       position.maxScrollExtent,
     );
     pendingCard = target;
-    if ((position.pixels - offset).abs() > .5) position.jumpTo(offset);
+    _reveal(position, offset);
     schedule();
     WidgetsBinding.instance.scheduleFrame();
     return true;
@@ -325,17 +398,55 @@ class _TvNavigationState extends State<TvNavigation> {
     if (movePoster(current, direction)) return true;
     final group = groupOf(current);
     if (group.isEmpty) return false;
+    if (group == 'info') {
+      if (direction.dy < 0) return true;
+      if (direction.dy > 0) {
+        final watch = controls
+            .where((item) => item.node.identifier == 'watch-primary')
+            .firstOrNull;
+        if (watch == null) return false;
+        select(watch);
+        owner?.performAction(watch.node.id, SemanticsAction.showOnScreen);
+        return true;
+      }
+    }
     if (direction.dx != 0) {
       final row = controls.where((item) => groupOf(item) == group).toList()
         ..sort((first, second) => first.rect.left.compareTo(second.rect.left));
       final index = row.indexOf(current) + direction.dx.toInt();
+      if (group == 'info') {
+        final tab = row[index % row.length];
+        select(tab);
+        owner?.performAction(tab.node.id, SemanticsAction.tap);
+        return true;
+      }
+      if (index == row.length && group == 'tools') return false;
       if (index == row.length &&
-          (group.startsWith('letters') || group == 'edit'))
-        return false;
+          (group.startsWith('letters') || group == 'edit')) {
+        final candidates =
+            controls
+                .where((item) => item.node.identifier.startsWith('candidate-'))
+                .toList()
+              ..sort(
+                (a, b) =>
+                    (a.rect.center.dy - current.rect.center.dy).abs().compareTo(
+                      (b.rect.center.dy - current.rect.center.dy).abs(),
+                    ),
+              );
+        if (candidates.isNotEmpty) select(candidates.first);
+        return true;
+      }
       if (index >= 0 && index < row.length) select(row[index]);
       return true;
     }
-    if (direction.dy < 0 && const {'tags0', 'days', 'library'}.contains(group))
+    if (direction.dy < 0 &&
+        const {
+          'tags0',
+          'tools',
+          'personal0',
+          'days',
+          'library',
+        }.contains(group))
       return goHome();
     if ((group == 'tags0' && direction.dy > 0) ||
         (group == 'tags8' && direction.dy < 0)) {
@@ -374,6 +485,8 @@ class _TvNavigationState extends State<TvNavigation> {
       final overlap = horizontal
           ? (origin.height + rect.height) / 2
           : (origin.width + rect.width) / 2;
+      // Avoid jumping diagonally into an unrelated row at a horizontal edge.
+      if (horizontal && cross >= overlap) continue;
       final score = advance + cross * .65 + math.max(0, cross - overlap) * 4;
       if (score < best) {
         best = score;
@@ -381,6 +494,12 @@ class _TvNavigationState extends State<TvNavigation> {
       }
     }
     if (next != null) {
+      if (direction.dy < 0 && groupOf(next) == 'info') {
+        select(
+          active(controls.where((item) => groupOf(item) == 'info')) ?? next,
+        );
+        return;
+      }
       if (direction.dy < 0 &&
           const {'days', 'library', 'tags0', 'tags8'}.contains(groupOf(next)) &&
           positions.any((position) => position.extentBefore > .5) &&
@@ -420,21 +539,47 @@ class _TvNavigationState extends State<TvNavigation> {
         key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.gameButtonA ||
         key == LogicalKeyboardKey.numpadEnter;
+    final pageUp =
+        key == LogicalKeyboardKey.pageUp || key == LogicalKeyboardKey.channelUp;
     final page =
-        key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.pageUp;
+        pageUp ||
+        key == LogicalKeyboardKey.pageDown ||
+        key == LogicalKeyboardKey.channelDown;
     final menu = key == LogicalKeyboardKey.contextMenu;
-    if (!page && !confirm && direction == null && !menu)
-      return KeyEventResult.ignored;
     final editing = FocusManager.instance.primaryFocus?.context
         ?.findAncestorStateOfType<EditableTextState>();
     if (editing != null) return KeyEventResult.ignored;
+    if (event is KeyRepeatEvent &&
+        (direction != null ||
+            page ||
+            key == LogicalKeyboardKey.mediaRewind ||
+            key == LogicalKeyboardKey.mediaFastForward)) {
+      final elapsed = _lastMove == null ? null : event.timeStamp - _lastMove!;
+      if (key == _repeatKey &&
+          elapsed != null &&
+          !elapsed.isNegative &&
+          elapsed.inMilliseconds < (TvNavigation.playback == null ? 85 : 150)) {
+        return KeyEventResult.handled;
+      }
+    }
+    if (event is! KeyUpEvent) {
+      _repeatKey = key;
+      _lastMove = event.timeStamp;
+    }
     if (TvNavigation.playback?.call(event) == true) {
       if (event is KeyUpEvent) return KeyEventResult.handled;
-      playing = !menu && direction?.dy == 0;
+      playing =
+          direction?.dy == 0 ||
+          key == LogicalKeyboardKey.mediaFastForward ||
+          key == LogicalKeyboardKey.mediaRewind ||
+          key == LogicalKeyboardKey.mediaPlay ||
+          key == LogicalKeyboardKey.mediaPause ||
+          key == LogicalKeyboardKey.mediaPlayPause;
       highlight.value = null;
       return KeyEventResult.handled;
     }
-    if (menu) return KeyEventResult.ignored;
+    if (menu || (!page && !confirm && direction == null))
+      return KeyEventResult.ignored;
     if (event is KeyUpEvent || (confirm && event is KeyRepeatEvent))
       return KeyEventResult.handled;
     playing = false;
@@ -452,6 +597,7 @@ class _TvNavigationState extends State<TvNavigation> {
             'days',
             'library',
             'tools',
+            'personal0',
           }.contains(groupOf(item)),
         );
         header.focusAt(null);
@@ -459,6 +605,7 @@ class _TvNavigationState extends State<TvNavigation> {
           active(categories) ?? categories.firstOrNull ?? controls.firstOrNull,
         );
       } else if (direction != null && direction.dx != 0) {
+        _anchors.clear();
         header.choose((index + direction.dx.toInt()) % 5);
       }
       return KeyEventResult.handled;
@@ -467,9 +614,18 @@ class _TvNavigationState extends State<TvNavigation> {
     final current = controls
         .where((item) => item.node.id == selected)
         .firstOrNull;
-    if (page || current == null) {
-      scroll(direction ?? Offset(0, key == LogicalKeyboardKey.pageUp ? -1 : 1));
+    if (page) {
+      final step = Offset(0, pageUp ? -1 : 1);
+      if (current == null || !movePoster(current, step, page: true))
+        scroll(step);
+    } else if (current == null) {
+      if (direction != null) scroll(direction);
+    } else if (confirm && groupOf(current) == 'info') {
+      move(const Offset(0, 1));
     } else if (confirm) {
+      _anchors.removeWhere((entry) => entry.id == current.node.id);
+      _anchors.add((id: current.node.id, identifier: current.node.identifier));
+      if (_anchors.length > 12) _anchors.removeAt(0);
       owner?.performAction(current.node.id, SemanticsAction.tap);
     } else if (direction != null) {
       final data = current.node.getSemanticsData();
@@ -506,14 +662,21 @@ class _TvNavigationState extends State<TvNavigation> {
         builder: (_, bounds, child) {
           if (bounds == null) return const SizedBox.shrink();
           return Positioned.fromRect(
-            rect: bounds,
+            rect: bounds.inflate(4),
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0x80356752)
-                      : const Color(0x38042117),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFF0A2942), width: 2),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.white, width: 3),
+                    ),
+                  ),
                 ),
               ),
             ),

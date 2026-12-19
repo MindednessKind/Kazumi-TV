@@ -28,6 +28,7 @@ const _collectCategories = <CollectType?>[
 class CollectLibraryView extends StatefulWidget {
   const CollectLibraryView({
     super.key,
+    this.onSync,
     required this.entries,
     required this.showRating,
     required this.onOpen,
@@ -37,6 +38,7 @@ class CollectLibraryView extends StatefulWidget {
     required this.onLayoutChanged,
   });
 
+  final VoidCallback? onSync;
   final List<CollectedBangumi> entries;
   final bool showRating;
   final ValueChanged<BangumiItem> onOpen;
@@ -238,9 +240,10 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
                 controller: _tabController,
                 selected: _selectedType,
                 count: query.count,
+                onSync: widget.onSync,
               ),
             ),
-            if (!compact)
+            if (!compact && Theme.of(context).platform != TargetPlatform.android)
               Padding(
                 padding: const EdgeInsetsDirectional.only(start: 16),
                 child: _countLabel(query),

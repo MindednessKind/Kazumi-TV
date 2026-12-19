@@ -108,7 +108,7 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: SysAppBar(
+      appBar: Theme.of(context).platform == TargetPlatform.android ? null : SysAppBar(
         needTopOffset: false,
         toolbarHeight: 72,
         title: Text(
@@ -138,6 +138,7 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
         bottom: false,
         child: Observer(
           builder: (context) => CollectLibraryView(
+            onSync: _syncDialogOpen || _pendingIds.isNotEmpty ? null : _sync,
             entries: collectController.collectibles.toList(),
             showRating: GStorage.getSetting(SettingsKeys.showRating),
             layout: _layout,

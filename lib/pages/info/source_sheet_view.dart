@@ -185,12 +185,29 @@ class _SourceSheetViewState extends State<_SourceSheetView> {
                               index < selected.results.length;
                               index++
                             )
-                              ListTile(
-                                leading: const Icon(Icons.play_arrow_rounded),
-                                title: Text(selected.results[index].name),
+                              Semantics(
+                                container: true,
+                                identifier: 'result-$index',
+                                button: true,
+                                excludeSemantics: true,
+                                label: selected.results[index].name,
                                 onTap: () => widget.onPlay(
                                   selected.name,
                                   selected.results[index],
+                                ),
+                                child: ListTile(
+                                  leading: const Icon(
+                                    Icons.play_circle_fill_rounded,
+                                    size: 30,
+                                  ),
+                                  title: Text(
+                                    selected.results[index].name,
+                                    style: const TextStyle(fontSize: 18),
+                                  ),
+                                  onTap: () => widget.onPlay(
+                                    selected.name,
+                                    selected.results[index],
+                                  ),
                                 ),
                               )
                           else

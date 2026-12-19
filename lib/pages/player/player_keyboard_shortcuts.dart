@@ -31,8 +31,10 @@ class PlayerKeyboardShortcuts extends StatefulWidget {
     this.longPressActions = const <String, PlayerLongPressShortcutActions>{},
     this.isBlocked,
     this.shortcuts,
+    this.ignoreRemoteKeys = false,
   });
 
+  final bool ignoreRemoteKeys;
   final FocusNode focusScopeNode;
   final Map<String, PlayerShortcutAction> actions;
   final Map<String, PlayerLongPressShortcutActions> longPressActions;
@@ -89,6 +91,19 @@ class _PlayerKeyboardShortcutsState extends State<PlayerKeyboardShortcuts> {
         _invokeAction(longPressActions.onRelease);
         return KeyEventResult.handled;
       }
+    }
+
+    // Flutter invokes all early handlers. TV navigation already owns these keys.
+    if (widget.ignoreRemoteKeys && const [
+      LogicalKeyboardKey.arrowUp, LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.select, LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter, LogicalKeyboardKey.gameButtonA,
+      LogicalKeyboardKey.contextMenu, LogicalKeyboardKey.escape,
+      LogicalKeyboardKey.goBack, LogicalKeyboardKey.tvContentsMenu,
+      LogicalKeyboardKey.mediaTopMenu,
+    ].contains(event.logicalKey)) {
+      return KeyEventResult.ignored;
     }
 
     if (!_shouldHandleShortcut()) {

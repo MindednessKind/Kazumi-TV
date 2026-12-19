@@ -21,13 +21,6 @@ class _TimelineWeekSelector extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final scaler = MediaQuery.textScalerOf(context);
-    if (theme.platform == TargetPlatform.android) {
-      final controller = DefaultTabController.of(context);
-      return ListenableBuilder(listenable: controller, builder: (_, child) => Center(
-        child: TvRow(group: 'days', active: controller.index,
-          labels: [for (int day = 0; day < 7; day++) '${day == todayIndex ? '今天' : '周${_weekdays[day]}'}  ${isLoading ? '·' : counts[day]}'],
-          choose: (index) => controller.animateTo(index))));
-    }
     return LayoutBuilder(builder: (context, constraints) {
       final minTabWidth = (scaler.scale(14) * 2 + 16).clamp(48.0, 112.0);
       final scrollable = constraints.maxWidth - 8 < minTabWidth * 7;

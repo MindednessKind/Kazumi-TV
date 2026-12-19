@@ -19,6 +19,7 @@ import 'package:kazumi/utils/device.dart';
 class InfoTabView extends StatefulWidget {
   const InfoTabView({
     super.key,
+    this.overviewHeader,
     required this.commentsQueryTimeout,
     required this.commentsHasLoaded,
     required this.charactersQueryTimeout,
@@ -43,6 +44,9 @@ class InfoTabView extends StatefulWidget {
     required this.isLoading,
   });
 
+  // TV keeps the category row outside the scroll view, so only the
+  // overview owns the poster and playback controls.
+  final Widget? overviewHeader;
   final bool commentsQueryTimeout;
   final bool commentsHasLoaded;
   final bool commentsIsLoading;
@@ -192,7 +196,7 @@ class _InfoTabViewState extends State<InfoTabView> {
           ),
           key: const PageStorageKey<String>('关联'),
           slivers: <Widget>[
-            SliverOverlapInjector(
+            if (widget.overviewHeader == null) SliverOverlapInjector(
               handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
             ),
             SliverLayoutBuilder(
@@ -320,7 +324,7 @@ class _InfoTabViewState extends State<InfoTabView> {
           ),
           key: PageStorageKey<String>('制作人员'),
           slivers: <Widget>[
-            SliverOverlapInjector(
+            if (widget.overviewHeader == null) SliverOverlapInjector(
               handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
             ),
             SliverLayoutBuilder(builder: (context, _) {
@@ -398,7 +402,7 @@ class _InfoTabViewState extends State<InfoTabView> {
           ),
           key: PageStorageKey<String>('角色'),
           slivers: <Widget>[
-            SliverOverlapInjector(
+            if (widget.overviewHeader == null) SliverOverlapInjector(
               handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
             ),
             SliverLayoutBuilder(builder: (context, _) {
@@ -469,9 +473,7 @@ class _InfoTabViewState extends State<InfoTabView> {
 
   @override
   Widget build(BuildContext context) {
-    return TabBarView(
-      controller: widget.tabController,
-      children: [
+    final pages = <Widget>[
         Builder(
           // Resolve the overlap handle inside the NestedScrollView.
           builder: (BuildContext context) {
@@ -481,7 +483,9 @@ class _InfoTabViewState extends State<InfoTabView> {
               ),
               key: PageStorageKey<String>('概览'),
               slivers: <Widget>[
-                SliverOverlapInjector(
+                if (widget.overviewHeader != null)
+                  SliverToBoxAdapter(child: widget.overviewHeader)
+                else SliverOverlapInjector(
                   handle:
                       NestedScrollView.sliverOverlapAbsorberHandleFor(context),
                 ),
@@ -497,6 +501,7 @@ class _InfoTabViewState extends State<InfoTabView> {
           },
         ),
         InfoCommentsView(
+          useOverlap: widget.overviewHeader == null,
           interest: widget.bangumiItem.interest,
           comments: widget.commentsList,
           isLoading: widget.commentsIsLoading,
@@ -509,8 +514,17 @@ class _InfoTabViewState extends State<InfoTabView> {
         charactersListBody,
         relationsListBody,
         staffListBody,
-      ],
-    );
+      ];
+    if (widget.overviewHeader != null) {
+      return ListenableBuilder(
+        listenable: widget.tabController,
+        builder: (_, child) {
+          final index = widget.tabController.index;
+          return KeyedSubtree(key: ValueKey(index), child: pages[index]);
+        },
+      );
+    }
+    return TabBarView(controller: widget.tabController, children: pages);
   }
 }
 

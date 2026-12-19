@@ -5,8 +5,10 @@ class _CollectCategories extends StatelessWidget {
     required this.controller,
     required this.selected,
     required this.count,
+    required this.onSync,
   });
 
+  final VoidCallback? onSync;
   final TabController controller;
   final ValueListenable<CollectType?> selected;
   final int Function(CollectType?) count;
@@ -17,8 +19,17 @@ class _CollectCategories extends StatelessWidget {
     if (theme.platform == TargetPlatform.android) {
       return ListenableBuilder(listenable: controller, builder: (_, child) => TvRow(
         group: 'library', active: controller.index, height: 48,
-        labels: [for (final type in _collectCategories) type?.label ?? '全部'],
-        choose: (index) => controller.animateTo(index)));
+        labels: [
+          for (final type in _collectCategories) '${type?.label ?? '全部'}  ${count(type)}',
+          '同步',
+        ],
+        choose: (index) {
+          if (index == _collectCategories.length) {
+            onSync?.call();
+          } else {
+            controller.animateTo(index, duration: Duration.zero);
+          }
+        }));
     }
     final colors = theme.colorScheme;
     // Each lerped weight is a new font instance, so TabBar animates only the

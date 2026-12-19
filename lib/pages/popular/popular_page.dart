@@ -1,4 +1,6 @@
 import 'dart:ui';
+import 'package:kazumi/bean/card/network_img_layer.dart';
+import 'package:kazumi/services/storage/storage.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/tv_controls.dart';
 import 'package:kazumi/tv_navigation.dart';
@@ -90,6 +92,7 @@ class _PopularPageState extends State<PopularPage> {
                   StyleString.cardSpace, 0, StyleString.cardSpace, 0),
               sliver: Observer(builder: (_) {
                 if (popularController.isTimeOut) {
+                  if (TvNavigation.grid?.controller == scrollController) TvNavigation.grid = null;
                   return SliverToBoxAdapter(
                     child: SizedBox(
                       height: 400,
@@ -118,7 +121,7 @@ class _PopularPageState extends State<PopularPage> {
               })),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: Theme.of(context).platform == TargetPlatform.android ? null : FloatingActionButton(
         onPressed: () => scrollController.animateTo(0,
             duration: const Duration(milliseconds: 350), curve: Curves.easeOut),
         child: const Icon(Icons.arrow_upward),
@@ -138,8 +141,23 @@ class _PopularPageState extends State<PopularPage> {
         MediaQuery.textScalerOf(context).scale(32.0);
     final tv = Theme.of(context).platform == TargetPlatform.android;
     if (tv) {
-      TvNavigation.grid = (controller: scrollController, columns: crossCount,
-        count: bangumiList.length, stride: extent + StyleString.cardSpace - 2);
+      final size = MediaQuery.sizeOf(context);
+      final columns = (size.width / 184).round().clamp(3, 9);
+      final width = (size.width - 2 * (StyleString.cardSpace + 12) - 16 * (columns - 1)) / columns;
+      final height = (width * 1.47).clamp(128.0, (size.height - 198).clamp(128.0, 480.0));
+      final showRating = GStorage.getSetting(SettingsKeys.showRating);
+      TvNavigation.grid = (controller: scrollController, columns: columns,
+        count: bangumiList.length, stride: height + 16);
+      return SliverPadding(
+        padding: const EdgeInsets.all(12),
+        sliver: SliverGrid.builder(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns, mainAxisExtent: height,
+            mainAxisSpacing: 16, crossAxisSpacing: 16),
+          itemCount: bangumiList.length,
+          itemBuilder: (_, index) => _TvPoster(item: bangumiList[index], index: index, showRating: showRating),
+        ),
+      );
     }
     return SliverPadding(
       padding: const EdgeInsets.all(8),
@@ -157,11 +175,7 @@ class _PopularPageState extends State<PopularPage> {
           (BuildContext context, int index) {
             if (index >= bangumiList.length) return null;
             final item = bangumiList[index];
-            final card = BangumiCardV(bangumiItem: item);
-            if (!tv) return card;
-            return Semantics(container: true, excludeSemantics: true,
-              identifier: 'tv-poster-$index', button: true, label: item.nameCn,
-              onTap: () => context.pushNamed('/info/', arguments: item), child: card);
+            return BangumiCardV(bangumiItem: item);
           },
           childCount: bangumiList.isNotEmpty ? bangumiList.length : 10,
         ),
@@ -175,17 +189,17 @@ class _PopularPageState extends State<PopularPage> {
       final tags = ['', ...defaultAnimeTags];
       return SliverAppBar(
         pinned: true, primary: false, automaticallyImplyLeading: false,
-        toolbarHeight: 104, titleSpacing: 20, scrolledUnderElevation: 0,
+        toolbarHeight: 94, titleSpacing: 20, scrolledUnderElevation: 0,
         title: Observer(builder: (_) {
           final active = tags.indexOf(popularController.currentTag);
           return Column(children: [
             for (final start in [0,8]) Padding(padding: const EdgeInsets.symmetric(vertical: 3),
-              child: TvRow(group: 'tags$start', active: active - start,
+              child: TvRow(height: 38, group: 'tags$start', active: active - start,
                 labels: tags.skip(start).take(8).map((tag) => tag.isEmpty ? '热门' : tag).toList(),
                 choose: (index) => _selectTag(tags[start + index]))),
           ]);
         }),
-        actions: buildActions(),
+        actions: const [],
       );
     }
     return SliverAppBar(
@@ -289,8 +303,11 @@ class _PopularPageState extends State<PopularPage> {
 
   Future<void> _selectTag(String selected) async {
     if (!mounted || selected == popularController.currentTag) return;
-    scrollController.animateTo(0,
-        duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    if (Theme.of(context).platform == TargetPlatform.android) {
+      scrollController.jumpTo(0);
+    } else {
+      scrollController.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
     popularController.setCurrentTag(selected);
     if (selected.isEmpty) {
       popularController.clearBangumiList();
@@ -300,5 +317,52 @@ class _PopularPageState extends State<PopularPage> {
     } else {
       await popularController.queryBangumiByTag(type: 'init');
     }
+  }
+}
+
+class _TvPoster extends StatelessWidget {
+  const _TvPoster({required this.item, required this.index, required this.showRating});
+  final BangumiItem item;
+  final int index;
+  final bool showRating;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = item.nameCn.isEmpty ? item.name : item.nameCn;
+    void open() => context.pushNamed('/info/', arguments: item);
+    return Semantics(
+      identifier: 'tv-poster-$index', container: true, button: true,
+      excludeSemantics: true, label: title, onTap: open,
+      child: GestureDetector(
+        onTap: open,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Stack(fit: StackFit.expand, children: [
+            LayoutBuilder(builder: (_, box) => Hero(
+              tag: item.id,
+              flightShuttleBuilder: NetworkImgLayer.heroFlightShuttleBuilder,
+              child: NetworkImgLayer(src: item.images['large'] ?? item.images['common'],
+                width: box.maxWidth, height: box.maxHeight),
+            )),
+            const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+              begin: Alignment.topCenter, end: Alignment.bottomCenter,
+              colors: [Colors.transparent, Color(0x90071120), Color(0xFF071120)],
+              stops: [.48, .79, 1],
+            ))),
+            Positioned(left: 12, right: 12, bottom: 12, child: Text(title,
+              maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 18, height: 1.25, fontWeight: FontWeight.w700,
+                shadows: [Shadow(blurRadius: 5, color: Colors.black)]))),
+            if (showRating && item.ratingScore > 0)
+              Positioned(right: 8, top: 8, child: DecoratedBox(
+                decoration: BoxDecoration(color: const Color(0xD9101622), borderRadius: BorderRadius.circular(8)),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  child: Text('★ ${item.ratingScore.toStringAsFixed(1)}',
+                    style: const TextStyle(color: Color(0xFFFFCE68), fontSize: 15, fontWeight: FontWeight.bold))),
+              )),
+          ]),
+        ),
+      ),
+    );
   }
 }

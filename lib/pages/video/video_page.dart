@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:kazumi/tv_playback.dart';
 
 import 'package:canvas_danmaku/models/danmaku_content_item.dart';
 import 'package:flutter/material.dart';
@@ -69,6 +71,8 @@ class _VideoPageState extends State<VideoPage>
       FocusNode(debugLabel: 'Video player shortcut scope');
 
   final _episodePanelKey = GlobalKey<EpisodeSelectionPanelState>();
+  final _pauseMenu = TvPauseMenu();
+  final _tvBackKey = GlobalKey<TvPlaybackBackScopeState>();
   final _sidePanelKey = GlobalKey<VideoSidePanelState>();
   late TabController tabController;
 
@@ -210,6 +214,7 @@ class _VideoPageState extends State<VideoPage>
 
   @override
   void dispose() {
+    _pauseMenu.dispose();
     clearExternalNavigationMark(_route);
     try {
       windowManager.removeListener(this);
@@ -256,6 +261,7 @@ class _VideoPageState extends State<VideoPage>
     if (!mounted || _isExiting) {
       return;
     }
+    _pauseMenu.leave();
     setState(() {
       webviewLogLines.clear();
       showDebugLog = false;
@@ -272,7 +278,22 @@ class _VideoPageState extends State<VideoPage>
     });
   }
 
-  void _toggleSidePanel() => _sidePanelKey.currentState?.toggle();
+  bool get _panelOpen => _sidePanelKey.currentState?.isOpen ?? false;
+
+  void _resetTvExit() => _tvBackKey.currentState?.reset();
+
+  void _toggleSidePanel() {
+    _resetTvExit();
+    _pauseMenu.leave();
+    if (Platform.isAndroid && !_panelOpen) tabController.index = 0;
+    _sidePanelKey.currentState?.toggle();
+  }
+
+  bool _dismissPanel() {
+    if (!_panelOpen) return _pauseMenu.leave();
+    _closeSidePanel();
+    return true;
+  }
 
   void _closeSidePanel() => _sidePanelKey.currentState?.close();
 
@@ -318,7 +339,7 @@ class _VideoPageState extends State<VideoPage>
       },
       child: Observer(builder: (context) {
         final bool isPip = videoPageController.isPip;
-        return VideoSystemBars(
+        final video = VideoSystemBars(
           fullscreen: videoPageController.isFullscreen,
           isPip: isPip,
           child: Scaffold(
@@ -348,13 +369,26 @@ class _VideoPageState extends State<VideoPage>
             ),
           ),
         );
+        if (!Platform.isAndroid) return video;
+        return TvPlaybackBackScope(
+          key: _tvBackKey,
+          enabled: !isPip,
+          closePanel: _dismissPanel,
+          beforeExit: () {
+            // Remove the fullscreen local history entry before popping the page.
+            if (videoPageController.isFullscreen) {
+              unawaited(videoPageController.fullscreen.setFullscreen(false));
+            }
+          },
+          child: video,
+        );
       }),
     );
   }
 
   Widget _buildPlayerBody(VideoPlayerLayout layout) {
     final bool playerLoading = playerController.playback.loading;
-    return Stack(
+    final player = Stack(
       children: [
         Positioned.fill(
           child: Stack(
@@ -416,7 +450,7 @@ class _VideoPageState extends State<VideoPage>
                   ),
                 ),
               ),
-              Stack(
+              if (!Platform.isAndroid) Stack(
                 children: [
                   Positioned(
                     top: 0,
@@ -474,6 +508,9 @@ class _VideoPageState extends State<VideoPage>
               ? const SizedBox.shrink()
               : PlayerItem(
                   fillsWindow: layout.fillsWindow,
+                  pauseMenu: _pauseMenu,
+                  isSidePanelOpen: () => _panelOpen,
+                  onTvInteraction: _resetTvExit,
                   playerController: playerController,
                   videoPageController: videoPageController,
                   onToggleSidePanel:
@@ -486,6 +523,14 @@ class _VideoPageState extends State<VideoPage>
                 ),
         ),
       ],
+    );
+    // The TV remote acts directly on playback. Only expose controls from
+    // the topmost sheet or panel while video is playing.
+    if (!Platform.isAndroid) return player;
+    return ExcludeSemantics(
+      excluding: layout.fillsWindow && !playerLoading &&
+          videoPageController.errorMessage == null && !videoPageController.isPip,
+      child: player,
     );
   }
 
@@ -524,6 +569,7 @@ class _VideoPageState extends State<VideoPage>
           onEpisodeSelected: (episode, road) {
             if (episode == videoPageController.selectedEpisode.episode &&
                 road == videoPageController.selectedEpisode.road) {
+              if (Platform.isAndroid) _closeSidePanel();
               return;
             }
             _closeSidePanel();

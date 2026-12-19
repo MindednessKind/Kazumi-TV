@@ -156,15 +156,26 @@ class _InitialsState extends State<InitialsDialog> {
                           : ListView.builder(
                               controller: results,
                               itemCount: matches.length,
-                              itemBuilder: (context, index) => ListTile(
-                                title: Text(
-                                  matches[index],
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                onTap: () =>
-                                    Navigator.pop(context, matches[index]),
-                              ),
+                              itemBuilder: (context, index) {
+                                void choose() =>
+                                    Navigator.pop(context, matches[index]);
+                                return Semantics(
+                                  container: true,
+                                  identifier: 'candidate-$index',
+                                  button: true,
+                                  label: matches[index],
+                                  excludeSemantics: true,
+                                  onTap: choose,
+                                  child: ListTile(
+                                    title: Text(
+                                      matches[index],
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    onTap: choose,
+                                  ),
+                                );
+                              },
                             ),
                     ),
                   ],
